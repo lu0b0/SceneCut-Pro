@@ -1,0 +1,143 @@
+# TransNetV2 Pro API Docker Image (中国优化版)
+FROM python:3.9-slim
+
+# 设置工作目录
+WORKDIR /app
+
+# 设置环境变量
+ENV PYTHONPATH=/app
+ENV PYTHONUNBUFFERED=1
+ENV DEBIAN_FRONTEND=noninteractive
+
+# 配置时区
+ENV TZ=Asia/Shanghai
+RUN ln -snf /usr/share/zoneinfo/$TZ /etc/localtime && echo $TZ > /etc/timezone
+
+# 完全替换为阿里云镜像源 (清理所有默认源)
+RUN rm -rf /etc/apt/sources.list /etc/apt/sources.list.d/* && \
+    echo "# 阿里云镜像源 - 完全替换" > /etc/apt/sources.list && \
+    echo "deb https://mirrors.aliyun.com/debian/ bookworm main contrib non-free non-free-firmware" >> /etc/apt/sources.list && \
+    echo "deb https://mirrors.aliyun.com/debian-security/ bookworm-security main contrib non-free non-free-firmware" >> /etc/apt/sources.list && \
+    echo "deb https://mirrors.aliyun.com/debian/ bookworm-updates main contrib non-free non-free-firmware" >> /etc/apt/sources.list && \
+    echo "deb https://mirrors.aliyun.com/debian/ bookworm-backports main contrib non-free non-free-firmware" >> /etc/apt/sources.list && \
+    # 配置apt加速和强制使用阿里云
+    echo "Acquire::http::Pipeline-Depth 0;" > /etc/apt/apt.conf.d/99speedup && \
+    echo "Acquire::http::No-Cache true;" >> /etc/apt/apt.conf.d/99speedup && \
+    echo "Acquire::BrokenProxy true;" >> /etc/apt/apt.conf.d/99speedup && \
+    echo "Acquire::Retries 3;" >> /etc/apt/apt.conf.d/99speedup && \
+    echo "Acquire::http::Timeout 30;" >> /etc/apt/apt.conf.d/99speedup && \
+    echo "Acquire::ForceIPv4 true;" >> /etc/apt/apt.conf.d/99speedup
+
+# 配置pip国内镜像源 (统一使用阿里云，更稳定)
+RUN mkdir -p /root/.pip && \
+    echo "[global]" > /root/.pip/pip.conf && \
+    echo "index-url = https://mirrors.aliyun.com/pypi/simple/" >> /root/.pip/pip.conf && \
+    echo "trusted-host = mirrors.aliyun.com" >> /root/.pip/pip.conf && \
+    echo "timeout = 300" >> /root/.pip/pip.conf && \
+    echo "retries = 5" >> /root/.pip/pip.conf && \
+    echo "default-timeout = 300" >> /root/.pip/pip.conf
+
+# 安装系统依赖 (使用配置好的阿里云源)
+RUN apt-get update && apt-get install -y \
+    # FFmpeg for video processing
+    ffmpeg \
+    # Build tools for Python packages
+    build-essential \
+    # For downloading files
+    wget \
+    curl \
+    # For image processing
+    libgl1-mesa-glx \
+    libglib2.0-0 \
+    libsm6 \
+    libxext6 \
+    libxrender-dev \
+    libgomp1 \
+    # For matplotlib
+    libfreetype6-dev \
+    libpng-dev \
+    # Additional tools
+    vim \
+    htop \
+    # Clean up
+    && apt-get clean \
+    && rm -rf /var/lib/apt/lists/* \
+    && apt-get autoremove -y \
+    && rm -rf /tmp/* /var/tmp/*
+
+# 先安装轻量依赖 (使用阿里云源更稳定)
+RUN pip install --no-cache-dir --timeout=300 --retries=5 \
+    -i https://mirrors.aliyun.com/pypi/simple/ \
+    --trusted-host mirrors.aliyun.com \
+    numpy>=1.19.0 \
+    opencv-python-headless>=4.5.0
+
+# 安装PyTorch (使用阿里云源)
+RUN pip install --no-cache-dir --timeout=300 --retries=5 \
+    -i https://mirrors.aliyun.com/pypi/simple/ \
+    --trusted-host mirrors.aliyun.com \
+    torch torchvision
+
+# 复制requirements文件并安装剩余的Python依赖
+COPY requirements.txt .
+RUN pip install --no-cache-dir --timeout=300 --retries=5 \
+    -i https://mirrors.aliyun.com/pypi/simple/ \
+    --trusted-host mirrors.aliyun.com \
+    -r requirements.txt
+
+# 复制应用代码
+COPY . .
+
+# 创建必要的目录
+RUN mkdir -p /app/temp /app/output /app/logs /app/models
+
+# 下载模型文件（如果不存在）- 使用多个备用下载源
+RUN if [ ! -f "app/models/transnetv2_pytorch_weights.pth" ]; then \
+    echo "Downloading TransNetV2 model weights..." && \
+    # 尝试多个下载源
+    (wget --timeout=60 --tries=3 -O app/models/transnetv2_pytorch_weights.pth \
+    "https://ghproxy.com/https://github.com/soCzech/TransNetV2/releases/download/v1.0/transnetv2_pytorch_weights.pth" \
+    || wget --timeout=60 --tries=3 -O app/models/transnetv2_pytorch_weights.pth \
+    "https://mirror.ghproxy.com/https://github.com/soCzech/TransNetV2/releases/download/v1.0/transnetv2_pytorch_weights.pth" \
+    || wget --timeout=60 --tries=3 -O app/models/transnetv2_pytorch_weights.pth \
+    "https://github.com/soCzech/TransNetV2/releases/download/v1.0/transnetv2_pytorch_weights.pth" \
+    || curl -L --max-time 60 --retry 3 -o app/models/transnetv2_pytorch_weights.pth \
+    "https://ghproxy.com/https://github.com/soCzech/TransNetV2/releases/download/v1.0/transnetv2_pytorch_weights.pth" \
+    || echo "Model download failed, please add manually"); \
+fi
+
+# 验证模型文件
+RUN if [ -f "app/models/transnetv2_pytorch_weights.pth" ]; then \
+    echo "Model file size: $(du -h app/models/transnetv2_pytorch_weights.pth)"; \
+    else echo "WARNING: Model file not found!"; \
+fi
+
+# 设置权限
+RUN chmod +x /app && \
+    chmod -R 755 /app/app && \
+    chmod -R 777 /app/temp /app/output /app/logs && \
+    mkdir -p /app/.config && \
+    chmod -R 777 /app/.config
+
+# 创建非root用户 (安全最佳实践)
+RUN groupadd -r appgroup && \
+    useradd -r -g appgroup -m -d /home/appuser -s /bin/bash appuser && \
+    mkdir -p /home/appuser/.config && \
+    chown -R appuser:appgroup /app /home/appuser
+
+# 设置环境变量解决matplotlib和配置目录问题
+ENV HOME=/home/appuser \
+    MPLCONFIGDIR=/tmp/matplotlib \
+    XDG_CONFIG_HOME=/app/.config
+
+USER appuser
+
+# 暴露端口
+EXPOSE 8000
+
+# 健康检查
+HEALTHCHECK --interval=30s --timeout=10s --start-period=60s --retries=3 \
+    CMD curl -f http://localhost:8000/health || exit 1
+
+# 启动命令
+CMD ["python", "-m", "uvicorn", "app.api.server:app", "--host", "0.0.0.0", "--port", "8000"]

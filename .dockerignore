@@ -1,0 +1,53 @@
+# Git
+.git
+.gitignore
+README.md
+
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+env/
+venv/
+ENV/
+env.bak/
+venv.bak/
+pip-log.txt
+pip-delete-this-directory.txt
+.pytest_cache/
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Project specific
+output/
+temp/
+logs/
+videos/
+*.mp4
+*.avi
+*.mov
+*.mkv
+
+# Development
+test_*.py
+debug_*.py
+*.log
+
+# Documentation
+docs/
+*.md
+
+# Node.js (if any)
+node_modules/
+npm-debug.log*
