@@ -273,8 +273,8 @@ python api_usage_example.py video.mp4
 
 ## 📮 联系方式
 
-- 项目主页：[https://github.com/yourusername/scenecut-pro](https://github.com/yourusername/scenecut-pro)
-- 问题反馈：[Issues](https://github.com/yourusername/scenecut-pro/issues)
+- 项目主页：[https://github.com/lu0b0/SceneCut-Pro](https://github.com/lu0b0/SceneCut-Pro)
+- 问题反馈：[Issues](https://github.com/lu0b0/scenecut-pro/issues)
 - 电子邮件：your.email@example.com
 
 ---
